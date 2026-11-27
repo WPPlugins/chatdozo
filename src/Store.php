@@ -216,6 +216,26 @@ class Store {
 		);
 	}
 
+	/**
+	 * How many messages in each chat an operator has not looked at yet, keyed by conversation id (chats with none are left out).
+	 *
+	 * Two markers sit on a conversation since 0.13.4. operator_read_id is "dealt with up to here": a reply (a person's,
+	 * the assistant's or an automatic line) or closing the chat moves it, and nothing else does, so a chat stays under
+	 * Needs you, and in every waiting count, until it is answered or closed. operator_seen_id is "looked at up to here":
+	 * opening the chat moves it. Before 0.13.4 opening a chat moved operator_read_id, so a chat an operator had only
+	 * glanced at dropped out of Needs you and off the phone's icon number while the visitor was still waiting.
+	 */
+	public static function unread_counts( array $ids ) {
+		global $wpdb;
+		$ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
+		if ( ! $ids ) { return array(); }
+		$ph   = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT m.conversation_id AS cid, COUNT(*) AS n FROM {$wpdb->prefix}chatdozo_messages m INNER JOIN {$wpdb->prefix}chatdozo_conversations c ON c.id = m.conversation_id WHERE m.conversation_id IN ($ph) AND m.sender IN ('visitor','system') AND m.id > c.operator_read_id AND m.id > c.operator_seen_id GROUP BY m.conversation_id", $ids ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $ph is only %d placeholders
+		$out = array();
+		foreach ( (array) $rows as $r ) { $out[ (int) $r['cid'] ] = (int) $r['n']; }
+		return $out;
+	}
+
 	/** Last public message for a set of conversations, keyed by conversation id. */
 	public static function previews( array $ids ) {
 		global $wpdb;

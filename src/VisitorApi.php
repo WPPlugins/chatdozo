@@ -85,7 +85,7 @@ class VisitorApi {
 			'online'         => self::online( $conv ),
 			'people'         => Store::online(),
 			'operatorTyping' => ! empty( $conv['operator_typing_at'] ) && ( time() - strtotime( $conv['operator_typing_at'] . ' UTC' ) ) < 6,
-			'operatorRead'   => (int) $conv['operator_read_id'],
+			'operatorRead'   => max( (int) $conv['operator_read_id'], (int) ( $conv['operator_seen_id'] ?? 0 ) ),
 			'rating'         => (int) $conv['rating'],
 			'transcript'     => ! empty( $conv['transcript_at'] ),
 			'invited'        => self::invited( $conv ),

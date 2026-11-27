@@ -1,18 +1,18 @@
-=== Chatdozo – Live Chat and Inbox for WordPress ===
-Contributors: chatdozo
-Tags: live chat, chat, chat widget, customer support, chatbot
+=== Chatdozo ===
+Contributors: chatdozo, freemius
+Tags: live chat, chat widget, customer support, chat, helpdesk
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.13.3
+Stable tag: 0.13.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Live chat for small to medium sites on your own WordPress: branded widget, team inbox, email when you're away. AI receptionist with Pro.
+Live chat on your own WordPress: the widget, the conversations and the inbox. Your logo, your colour, your whole team. Nothing leaves your server.
 
 == Description ==
 
-Chatdozo is a live chat plugin for WordPress: a chat window on your site and an inbox in your WordPress admin. A visitor writes, you answer from the inbox; if you are away, they write anyway and the chat reaches you by email, and your reply goes back to them by email.
+Chatdozo puts a chat window on your site and an inbox in your WordPress admin. A visitor writes, you answer from the inbox; if you are away, they write anyway and the chat reaches you by email, and your reply goes back to them by email.
 
 **Nothing leaves your server.** Conversations are stored in your own database, the people who answer are your own WordPress users, and the widget loads with no outside calls: no chat service in the middle, no account to make, no data sent to Chatdozo or anyone else.
 
@@ -20,7 +20,7 @@ Chatdozo is a live chat plugin for WordPress: a chat window on your site and an 
 
 * The chat window, in your brand colour, with your logo, an optional header picture, your business name and a choice of nineteen quiet wallpapers or your own.
 * Your whole team: everyone who should answer gets a login, a name visitors see, a role line and a face (sixteen illustrated faces or a photo). Chats can be assigned, tagged and annotated with private notes.
-* The inbox in wp-admin: Needs you, Mine, Open, Closed; search; mark done, reopen, delete, select many at once; the visitor's page, source, device, country and local time; an On duty / Off duty switch in the admin bar on every page.
+* The inbox in wp-admin: Needs you, Mine, Open, Closed; search; close chat, reopen, delete, select many at once; the visitor's page, source, device, country and local time; an On duty / Off duty switch in the admin bar on every page.
 * Saved replies: type / in the inbox and pick one; {name} and {me} fill in by themselves.
 * Business hours: tell visitors when you are closed and when you are back, in your words.
 * Photos and PDFs both ways, up to 8 MB, stored in your own uploads folder.
@@ -62,26 +62,6 @@ The lines visitors read are editable under Settings → Wording, so the chat can
 
 They are in Chatdozo Pro, a separate plugin from chatdozo.com. Nothing in this plugin is locked or limited; Pro adds the Assistant, Who's here, Reports and the phone app on top of it.
 
-= Does it work with WooCommerce? =
-
-Yes. The chat button sits on every page of the site, shop, product and checkout pages included, and the inbox shows which page the visitor is on, so you see the product they are asking about. If you would rather not have it on the checkout, hide it there under Settings → Housekeeping.
-
-= Is it GDPR friendly? Where are the chats stored? =
-
-Chats live in your own WordPress database and nowhere else; no third-party chat service sees them. The widget keeps one random token in the visitor's browser so they find their conversation again, stores a hash of the IP rather than the address, shows a privacy line you write, and can delete closed chats after a number of days you choose. Any conversation can be deleted from the inbox.
-
-= Will it slow my site down? =
-
-No. The widget is one script and one stylesheet, about 15 KB compressed between them, loaded at the end of the page with no outside calls, no fonts and no tracking. It is tested with WP Rocket, Autoptimize, LiteSpeed Cache, SiteGround Optimizer, Perfmatters and WP-Optimize.
-
-= Is there an AI chatbot? =
-
-The free plugin is people answering people. Chatdozo Pro adds an AI receptionist that answers from your own website's content day and night, says plainly when it does not know, and hands the chat to a person when it matters. It runs on your own OpenAI key or on Chatdozo AI.
-
-= Can I use it on more than one site? =
-
-The free plugin, on as many sites as you like. Pro is licensed per site, with plans for several sites at chatdozo.com.
-
 == External services ==
 
 This plugin works entirely on your own server. One optional connection exists:
@@ -104,6 +84,14 @@ Chatdozo Pro, the separate plugin, adds its own connections (an AI provider for 
 Chatdozo stores chat messages, the visitor's name and email when they give them, the page they were on, their browser and a hash of their IP, in your site's database, so you can answer them. It keeps one random token in the visitor's browser (localStorage, with a cookie as fallback, a year) so a returning visitor sees their own conversation; the token identifies the browser, not the person. Delete any conversation from the inbox, or set an automatic retention period under Settings → Privacy. Nothing is sent to any outside server; see External services for the one optional exception.
 
 == Changelog ==
+
+= 0.13.4 =
+* Replying no longer makes the screen jump. The conversation is kept up to date in place: the reply box is never replaced, so it keeps the cursor and, on a phone, the keyboard; new messages are added without moving the view; when you have scrolled up to read, a "New message" button appears.
+* The button that finishes a chat says Close chat (it said Done), on the conversation and on every row; a closed chat says Reopen chat. On a phone, Close chat, Note, Attach and Delete all fit on one line.
+* A chat stays under Needs you, and in every waiting count, until someone answers it or closes it. Opening it no longer clears it.
+* Each row shows how many messages in that chat have not been read yet.
+* A reply shows at once as Sending and is put back in the box, with a plain message, if it does not go through. A red strip says when the site cannot be reached. A notification for a chat that has since been deleted says so and offers Back.
+* The list and the visitor card are only redrawn when something in them changed.
 
 = 0.13.3 =
 * Inbox tabs, the on-duty pill and the action chips are flat colour-tinted pills with a solid count; on phones the four tabs sit two by two so every count is on screen.

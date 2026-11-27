@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 class Install {
 
-	const DB_VERSION = '6';
+	const DB_VERSION = '7'; // 7: operator_seen_id (0.13.4)
 
 	/**
 	 * Activation, a fresh install or "Replace current with uploaded": the same steps as a version change,
@@ -206,6 +206,7 @@ class Install {
 			last_from varchar(10) NOT NULL DEFAULT '',
 			visitor_read_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			operator_read_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			operator_seen_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			visitor_seen_at datetime NULL,
 			visitor_typing_at datetime NULL,
 			operator_typing_at datetime NULL,

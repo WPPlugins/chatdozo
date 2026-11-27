@@ -43,6 +43,8 @@ function ChatdozoInbox(rootEl, C) {
 		return esc(s).replace(/(https?:\/\/[^\s<]+)/g, function (u) { var t = ''; var m = u.match(/[.,;:!?)]+$/); if (m) { t = m[0]; u = u.slice(0, -t.length); } return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + t; }).replace(/\n/g, '<br>');
 	}
 	function fmt(s, v) { return s.replace('%s', v); }
+	/** What to say when a call failed: the site's own words when it answered, ours when it could not be reached (a browser's "Failed to fetch" tells an operator nothing). */
+	function why(e, ours) { return (e && typeof e === 'object' && !(e instanceof Error) && typeof e.message === 'string' && e.message) ? e.message : (ours || T.failed); }
 	function timeOf(iso) { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
 	function hue(id) { return 'cdz-av--' + (id % 6); }
 	function flag(cc) { cc = String(cc || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(cc)) { return ''; } return String.fromCodePoint(cc.charCodeAt(0) + 127397, cc.charCodeAt(1) + 127397); }
@@ -108,6 +110,7 @@ function ChatdozoInbox(rootEl, C) {
 	rootEl.innerHTML =
 		'<div class="cdz-ib">' +
 			'<aside class="cdz-ib__list">' +
+				'<div class="cdz-net cdz-ib__net" role="status" hidden></div>' +
 				'<div class="cdz-ib__top"><div><div class="cdz-ib__h1">Inbox</div><div class="cdz-ib__biz">' + esc(C.business) + '</div></div><button type="button" class="cdz-online" aria-pressed="true"><span class="cdz-online__dot"></span><span class="cdz-online__t">' + esc(T.online) + '</span></button></div>' +
 				'<div class="cdz-ib__sub"><span class="cdz-ib__also"></span><span class="cdz-ib__hours"></span></div>' +
 				'<div class="cdz-ib__alerts"><button type="button" class="cdz-chip cdz-alerts" hidden></button></div>' +
@@ -127,7 +130,7 @@ function ChatdozoInbox(rootEl, C) {
 		'</div>';
 
 	var bulkEl = rootEl.querySelector('.cdz-bulk');
-	var listEl = rootEl.querySelector('.cdz-items'), convEl = rootEl.querySelector('.cdz-ib__conv'), cardEl = rootEl.querySelector('.cdz-ib__card'), alsoEl = rootEl.querySelector('.cdz-ib__also'), hoursEl = rootEl.querySelector('.cdz-ib__hours'), ib = rootEl.querySelector('.cdz-ib'), onlineBtn = rootEl.querySelector('.cdz-online');
+	var listEl = rootEl.querySelector('.cdz-items'), convEl = rootEl.querySelector('.cdz-ib__conv'), cardEl = rootEl.querySelector('.cdz-ib__card'), alsoEl = rootEl.querySelector('.cdz-ib__also'), hoursEl = rootEl.querySelector('.cdz-ib__hours'), ib = rootEl.querySelector('.cdz-ib'), onlineBtn = rootEl.querySelector('.cdz-online'), netEl = rootEl.querySelector('.cdz-ib__net');
 
 	rootEl.querySelectorAll('.cdz-tab').forEach(function (b) {
 		b.addEventListener('click', function () {
@@ -151,7 +154,7 @@ function ChatdozoInbox(rootEl, C) {
 	C.refresh = function () { if (dead) { return; } if (!P.refresh()) { loadList(); if (S.cur) { pollConv(); } } };  // the phone app and the Hub call this when they come to the front
 	C.open = C.open || 0;
 	C.openConv = function (id) { if (!dead) { openConv(parseInt(id, 10)); } };
-	C.destroy = function () { dead = true; clearTimeout(S.listTimer); clearTimeout(S.convTimer); P.destroy(); document.removeEventListener('visibilitychange', onVisible); rootEl.innerHTML = ''; };
+	C.destroy = function () { dead = true; clearTimeout(S.listTimer); clearTimeout(S.convTimer); dropV(); P.destroy(); document.removeEventListener('visibilitychange', onVisible); rootEl.innerHTML = ''; };
 	function renderOnline() {
 		onlineBtn.classList.toggle('is-away', S.away);
 		onlineBtn.setAttribute('aria-pressed', S.away ? 'false' : 'true');
@@ -209,7 +212,9 @@ function ChatdozoInbox(rootEl, C) {
 			S.items.forEach(function (it) { if (it.needs && it.lastFrom === 'visitor') { var k = it.id + ':' + it.lastAt; if (!S.seenIds[k]) { if (!S.firstList) { fresh = true; notify(it.name + ' · ' + C.business, it.preview, it.id); } S.seenIds[k] = 1; } } });
 			if (fresh || (!S.firstList && S.counts.needs > prevNeeds)) { ping(); }
 			S.firstList = false;
-		}).catch(function () {}).then(function () { if (!dead) { S.listTimer = setTimeout(loadList, document.hidden ? 15000 : 4000); } });
+			S.listFails = 0; if (!S.convFails) { net(''); }
+		}).catch(function (e) { S.listFails = (S.listFails || 0) + 1; if (S.listFails >= 2) { net(why(e, T.unreachable || T.failed)); } })
+			.then(function () { if (!dead) { S.listTimer = setTimeout(loadList, document.hidden ? 15000 : (S.cur && phone() ? 8000 : 4000)); } });
 	}
 	function renderTabs() {
 		var detail = { needs: S.counts.needs || 0, view: S.view };
@@ -272,26 +277,32 @@ function ChatdozoInbox(rootEl, C) {
 			if (act === 'delete') { S.items = S.items.filter(function (it) { return ids.indexOf(it.id) === -1; }); }
 			S.selMode = false; S.sel = {};
 			renderTabs(); title(); renderBulk(); renderList(); loadList();
-		}).catch(function (e) { window.alert((e && e.message) || T.failed); });
+		}).catch(function (e) { window.alert(why(e)); });
 	}
 	/** The open conversation is gone (deleted): back to the empty state. */
 	function closeConv() {
-		clearTimeout(S.convTimer); S.cur = null; ib.classList.remove('is-conv');
+		clearTimeout(S.convTimer); S.cur = null; dropV(); ib.classList.remove('is-conv');
 		convEl.innerHTML = '<div class="cdz-empty">' + I.empty + '<div>' + esc(T.pick) + '</div></div>';
 		renderCard();
 	}
+	function word(s) { return String(s || '').split(' ')[0]; } // "Close chat" on the row's small button is "Close"
 	function rowActs(it) {
 		var done = S.tab === 'closed' || it.status === 'closed';
 		return '<span class="cdz-item__acts">' +
-			(done ? '<button type="button" class="cdz-ra cdz-ra--go" data-act="reopen" title="' + esc(T.rowReopen) + '" aria-label="' + esc(T.rowReopen) + '">' + I.undo + '</button>' : '<button type="button" class="cdz-ra cdz-ra--go" data-act="close" title="' + esc(T.rowDone) + '" aria-label="' + esc(T.rowDone) + '">' + I.done + '</button>') +
+			(done ? '<button type="button" class="cdz-ra cdz-ra--go cdz-ra--word" data-act="reopen" title="' + esc(T.rowReopen) + '" aria-label="' + esc(T.rowReopen) + '">' + I.undo + '<span>' + esc(word(T.rowReopen)) + '</span></button>' : '<button type="button" class="cdz-ra cdz-ra--go cdz-ra--word" data-act="close" title="' + esc(T.rowDone) + '" aria-label="' + esc(T.rowDone) + '">' + I.done + '<span>' + esc(word(T.rowDone)) + '</span></button>') +
 			(it.assignedId === C.me.id ? '' : '<button type="button" class="cdz-ra" data-act="take" title="' + esc(T.takeIt) + '" aria-label="' + esc(T.takeIt) + '">' + I.user + '</button>') +
 			'<button type="button" class="cdz-ra cdz-ra--warn" data-act="delete" title="' + esc(T.deleteChat) + '" aria-label="' + esc(T.deleteChat) + '">' + I.trash + '</button>' +
 		'</span>';
 	}
 	function renderList() {
 		if (P.altView()) { return; }
+		// the list is asked for every few seconds: it is only built again when something in it changed (a rebuild
+		// under a finger can swallow the tap). The mark sits on the first row itself, so anything else that has
+		// drawn into this box since (Who's here) is always replaced.
+		var sig = JSON.stringify([S.tab, S.selMode, S.sel, S.cur ? S.cur.id : 0, S.items]);
+		if (listEl.firstChild && listEl.firstChild.__sig === sig) { return; }
 		listEl.innerHTML = '';
-		if (!S.items.length) { listEl.appendChild(el('div', 'cdz-items__empty', I.empty + '<div>' + esc(T.empty) + '</div>')); return; }
+		if (!S.items.length) { listEl.appendChild(el('div', 'cdz-items__empty', I.empty + '<div>' + esc(T.empty) + '</div>')); listEl.firstChild.__sig = sig; return; }
 		S.items.forEach(function (it) {
 			var a = el('div', 'cdz-item' + (it.needs ? ' is-needs' : '') + (S.cur && S.cur.id === it.id ? ' is-cur' : '') + (S.selMode ? ' is-selmode' : '') + (S.sel[it.id] ? ' is-pick' : ''));
 			a.setAttribute('role', 'button'); a.tabIndex = 0;
@@ -300,7 +311,7 @@ function ChatdozoInbox(rootEl, C) {
 				(S.selMode ? '<label class="cdz-item__ck"><input type="checkbox"' + (S.sel[it.id] ? ' checked' : '') + ' aria-label="' + esc(T.select) + '"></label>' : '') +
 				'<span class="cdz-av ' + hue(it.id) + (it.needs ? ' cdz-av--hot' : '') + '">' + esc(it.initials) + (it.here ? '<i class="cdz-av__here"></i>' : '') + '</span>' +
 				'<span class="cdz-item__b">' +
-					'<span class="cdz-item__r"><span class="cdz-item__n">' + esc(it.name) + (it.rating ? '<i class="cdz-rt cdz-rt--' + it.rating + '">' + (it.rating === 1 ? I.up : I.down) + '</i>' : '') + '</span><span class="cdz-item__ago">' + esc(it.ago) + '</span></span>' +
+					'<span class="cdz-item__r"><span class="cdz-item__n">' + esc(it.name) + (it.rating ? '<i class="cdz-rt cdz-rt--' + it.rating + '">' + (it.rating === 1 ? I.up : I.down) + '</i>' : '') + '</span><span class="cdz-item__ago">' + esc(it.ago) + '</span>' + (it.unread > 0 ? '<b class="cdz-item__un" title="' + esc(fmt(T.unreadN || '%d', it.unread).replace('%d', it.unread)) + '">' + (it.unread > 99 ? '99+' : it.unread) + '</b>' : '') + '</span>' +
 					'<span class="cdz-item__p">' + prev + '</span>' +
 					'<span class="cdz-item__m">' + sourceChip(it.source) + '<span class="cdz-pg">' + esc(it.page) + '</span>' + P.listChip(it) + (it.assigned ? '<span class="cdz-asg">' + esc(it.assigned) + '</span>' : '') + it.tags.map(function (t) { return '<span class="cdz-tag">' + esc(t) + '</span>'; }).join('') + '</span>' +
 				'</span>' +
@@ -316,126 +327,223 @@ function ChatdozoInbox(rootEl, C) {
 			a.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === a) { e.preventDefault(); a.click(); } });
 			listEl.appendChild(a);
 		});
+		if (listEl.firstChild) { listEl.firstChild.__sig = sig; }
 	}
 
-	/* ---------- conversation ---------- */
+	/* ---------- conversation ----------
+	   The conversation is built once and then kept up to date in place (0.13.4). Until 0.13.3 every change, a new
+	   message, the visitor typing, a "Seen", threw the whole thing away and built it again. The reply box was a new
+	   box each time, so it lost the cursor and, on a phone, the keyboard; and the message area came back parked at
+	   the top until the next message sent it to the bottom again: the screen jumped up and down while an operator
+	   was replying. Now the reply box is never replaced, messages are only ever added, and the view stays where the
+	   operator left it. V holds the open conversation's own elements and what was last drawn into each. */
+	var V = null;
+	function waitHtml(inner) { return '<div class="cdz-c__wait"><button type="button" class="cdz-ic cdz-c__back" aria-label="Back">' + I.back + '</button></div><div class="cdz-empty">' + inner + '</div>'; }
 	function openConv(id) {
 		clearTimeout(S.convTimer);
-		S.cur = { id: id }; S.msgs = []; S.lastId = 0; S.noteMode = false;
+		dropV();
+		S.cur = { id: id }; S.msgs = []; S.lastId = 0; S.noteMode = false; S.convFails = 0;
 		ib.classList.add('is-conv');
-		convEl.innerHTML = '<div class="cdz-empty">…</div>';
+		convEl.innerHTML = waitHtml('…'); // with its own Back: a phone is never left on a blank screen
+		convEl.querySelector('.cdz-c__back').addEventListener('click', backToList);
 		renderList();
 		pollConv(true);
 	}
+	/** Back to the list (the phone's Back, and after Close chat on a phone). */
+	function backToList() { ib.classList.remove('is-conv'); clearTimeout(S.convTimer); S.cur = null; dropV(); renderList(); renderCard(); }
+	function dropV() { if (V && V.ro) { try { V.ro.disconnect(); } catch (e) {} } V = null; }
+	/** The "cannot reach the site" strip, on the list and on the open conversation. '' takes it away. */
+	function net(msg) { S.netMsg = msg || ''; [netEl, V ? V.net : null].forEach(function (n) { if (n) { n.hidden = !S.netMsg; n.textContent = S.netMsg; } }); }
 	function pollConv(full) {
 		if (!S.cur) { return; }
 		var id = S.cur.id;
+		clearTimeout(S.convTimer);
 		api('conversation', { id: id, after: full ? 0 : S.lastId }, 'GET').then(function (j) {
 			if (!S.cur || S.cur.id !== id) { return; }
-			var prev = S.cur;
+			S.convFails = 0; net('');
+			if (full) { S.msgs = []; S.lastId = 0; }
 			S.cur = j.conv;
 			var added = 0, newVisitor = false;
 			(j.messages || []).forEach(function (m) { if (m.id > S.lastId) { S.msgs.push(m); S.lastId = m.id; added++; if (m.from === 'visitor') { newVisitor = true; } } });
-			if (full || added || prev.typing !== j.conv.typing || prev.draft !== j.conv.draft || prev.here !== j.conv.here || prev.visitorRead !== j.conv.visitorRead || prev.status !== j.conv.status || prev.rating !== j.conv.rating || prev.ai !== j.conv.ai) { renderConv(full || added); }
+			renderConv(full ? 'full' : (added ? 'added' : ''), newVisitor);
 			if (newVisitor && !full) { ping(); }
 			if (added && !document.hidden) { markRead(); }
 			renderCard();
-		}).catch(function () {}).then(function () { if (!dead && S.cur && S.cur.id === id) { S.convTimer = setTimeout(function () { pollConv(false); }, document.hidden ? 8000 : 2000); } });
+		}).catch(function (e) {
+			if (!S.cur || S.cur.id !== id) { return; }
+			// the chat was deleted (a notification can outlive it): say so and go back, instead of asking for it for ever
+			if (e && e.error === 'missing') { clearTimeout(S.convTimer); S.cur = null; dropV(); convEl.innerHTML = waitHtml(esc(T.chatGone || T.failed)); convEl.querySelector('.cdz-c__back').addEventListener('click', backToList); if (!phone()) { ib.classList.remove('is-conv'); } loadList(); return; }
+			S.convFails = (S.convFails || 0) + 1; if (S.convFails >= 2) { net(why(e, T.unreachable || T.failed)); }
+		}).then(function () { if (!dead && S.cur && S.cur.id === id) { S.convTimer = setTimeout(function () { pollConv(false); }, document.hidden ? 8000 : 2000); } });
 	}
+	/** Looked at: the row's unread number goes. The chat stays under Needs you until it is answered or closed. */
 	function markRead() {
 		if (!S.cur || !S.lastId) { return; }
-		api('read', { id: S.cur.id, last: S.lastId }).then(function (j) { if (j.counts) { S.counts = j.counts; renderTabs(); title(); } S.items.forEach(function (it) { if (it.id === S.cur.id) { it.needs = false; } }); renderList(); }).catch(function () {});
+		var id = S.cur.id;
+		api('read', { id: id, last: S.lastId }).then(function (j) {
+			if (j.counts) { S.counts = j.counts; renderTabs(); title(); }
+			S.items.forEach(function (it) { if (it.id === id) { it.unread = 0; } });
+			if (S.cur && S.cur.id === id) { S.cur.unread = 0; }
+			renderList();
+		}).catch(function () {});
 	}
 	function fileHtml(f) {
 		if (!f) { return ''; }
 		if (f.type === 'image') { return '<a class="cdz-cm__img" href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" alt="" loading="lazy"></a>'; }
 		return '<a class="cdz-cm__file" href="' + esc(f.url) + '" target="_blank" rel="noopener">' + I.file + '<span>' + esc(f.name || 'file') + '</span></a>';
 	}
-	/** After an action on the open chat (take over, hand back, assign): take the server's row and redraw everything. */
-	function tookConv(j) { S.cur = j.conv; if (j.counts) { S.counts = j.counts; renderTabs(); } S.lastId = 0; S.msgs = []; pollConv(true); loadList(); }
+	/** After an action on the open chat (take over, hand back, assign): take the server's row and read the chat again from the top. */
+	function tookConv(j) { S.cur = j.conv; if (j.counts) { S.counts = j.counts; renderTabs(); } pollConv(true); loadList(); }
 
-	function renderConv(scroll) {
-		var c = S.cur;
+	/** Put html into a part of the conversation only when it differs from what is there. True when it changed. */
+	function put(node, html) { if (node.__html === html) { return false; } node.innerHTML = html; node.__html = html; return true; }
+	function nearBottom(b) { return b.scrollHeight - b.scrollTop - b.clientHeight < 80; }
+	function toBottom() { if (!V) { return; } V.body.scrollTop = V.body.scrollHeight; V.stick = true; V.newBtn.hidden = true; }
+
+	function headHtml(c) {
 		var assignOpts = '<option value="0">' + esc(T.unassigned) + '</option>' + S.operators.map(function (o) { return '<option value="' + o.id + '"' + (o.id === c.assignedId ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('');
-		var header =
-			'<div class="cdz-c__head">' +
-				'<button type="button" class="cdz-ic cdz-c__back" aria-label="Back">' + I.back + '</button>' +
-				'<span class="cdz-av ' + hue(c.id) + (c.needs ? ' cdz-av--hot' : '') + '">' + esc(c.initials) + (c.here ? '<i class="cdz-av__here"></i>' : '') + '</span>' +
-				'<div class="cdz-c__who"><div class="cdz-c__n">' + esc(c.name) + (c.email ? ' <small>' + esc(c.email) + '</small>' : '') + (c.banned ? ' <span class="cdz-badge cdz-badge--ban">' + esc(T.banned) + '</span>' : '') + '</div><div class="cdz-c__m">' + esc([c.country ? (flag(c.country) + ' ' + (c.city || countryName(c.country))) : '', c.source, T.page.toLowerCase() + ' ' + c.page, c.device].filter(Boolean).join(' · ')) + (c.visits > 1 ? ' · ' + c.visits + ' ' + esc(T.visits.toLowerCase()) : '') + '</div></div>' +
-				'<label class="cdz-assign"><span>' + I.user + '</span><select aria-label="' + esc(T.assign) + '">' + assignOpts + '</select></label>' +
-				'<span class="cdz-here ' + (c.here ? 'is-here' : '') + '">' + esc(c.here ? T.here : T.gone) + '</span>' +
-				'<button type="button" class="cdz-ic cdz-c__card" aria-label="Visitor card">' + I.card + '</button>' +
-			'</div>' +
-			'<div class="cdz-c__strip">' +
-				'<span class="cdz-chip2 ' + (c.here ? 'is-good' : '') + '"><i></i>' + esc(c.here ? T.here : T.gone) + '</span>' +
-				(c.country ? '<span class="cdz-chip2">' + flag(c.country) + ' ' + esc(c.city || countryName(c.country)) + '</span>' : '') +
-				(c.page ? '<a class="cdz-chip2 cdz-chip2--link" href="' + esc(c.pageUrl || '#') + '" target="_blank" rel="noopener">' + I.eye + esc(c.page) + '</a>' : '') +
-				(c.source ? '<span class="cdz-chip2">' + esc(c.source) + '</span>' : '') +
-				(c.device ? '<span class="cdz-chip2">' + esc([c.device, c.browser].filter(Boolean).join(' · ')) + '</span>' : '') +
-				(c.visits > 1 ? '<span class="cdz-chip2">' + esc(c.visits + ' ' + T.visits.toLowerCase()) + '</span>' : '<span class="cdz-chip2 is-new">' + esc(T.firstChat) + '</span>') +
-				(c.assigned ? '<span class="cdz-chip2">' + I.user + esc(c.assigned) + '</span>' : '') +
-			'</div>';
-		var body = P.convBar(c) + '<div class="cdz-c__body' + (C.wallCustom ? ' is-cover' : '') + '"' + (C.wall ? ' style="background-image:' + esc(C.wall) + '"' : '') + '><div class="cdz-c__msgs">';
-		var lastDay = '', lastOp = null;
-		S.msgs.forEach(function (m) {
-			var day = new Date(m.at).toDateString();
-			if (day !== lastDay) { lastDay = day; body += '<div class="cdz-day">' + esc(day === new Date().toDateString() ? T.today : new Date(m.at).toLocaleDateString([], { day: 'numeric', month: 'short' })) + '</div>'; }
-			var bubble = (m.body ? '<div class="cdz-cm__b">' + linkify(m.body) + '</div>' : '') + fileHtml(m.file);
-			if (m.from === 'visitor') {
-				body += '<div class="cdz-cm cdz-cm--v">' + bubble + '<div class="cdz-cm__t">' + esc(timeOf(m.at)) + '</div></div>';
-			} else if (m.from === 'note') {
-				body += '<div class="cdz-cm cdz-cm--n"><div class="cdz-cm__who">' + I.note + esc(T.note) + ' · ' + esc(m.name || '') + '</div><div class="cdz-cm__b">' + linkify(m.body) + '</div><div class="cdz-cm__t">' + esc(timeOf(m.at)) + '</div></div>';
-			} else if (m.from === 'system') {
-				body += '<div class="cdz-cm cdz-cm--s"><div class="cdz-cm__b">' + linkify(m.body) + '</div></div>';
-			} else if (P.msgRow(m, bubble)) {
-				lastOp = m;
-				body += P.msgRow(m, bubble);
-			} else {
-				lastOp = m;
-				body += '<div class="cdz-cm cdz-cm--o" data-id="' + m.id + '"><div class="cdz-cm__who">' + esc(m.name === C.me.name ? T.you : (m.name || C.business)) + '</div>' + bubble + '<div class="cdz-cm__t">' + esc(timeOf(m.at)) + (m.emailed ? ' · ' + esc(T.emailed) : '') + '</div></div>';
-			}
-		});
-		if (c.draft) { body += '<div class="cdz-cm cdz-cm--v cdz-cm--draft"><div class="cdz-cm__who">' + esc(T.typing) + '</div><div class="cdz-cm__b">' + esc(c.draft) + '</div></div>'; }
-		else if (c.typing) { body += '<div class="cdz-cm cdz-cm--v cdz-cm--typing"><div class="cdz-cm__b"><span></span><span></span><span></span></div></div>'; }
-		if (c.status === 'closed' && c.rating) { body += '<div class="cdz-cm cdz-cm--s"><div class="cdz-cm__b cdz-rating cdz-rating--' + c.rating + '">' + (c.rating === 1 ? I.up + esc(T.ratedGood) : I.down + esc(T.ratedBad)) + (c.ratingNote ? ' · “' + esc(c.ratingNote) + '”' : '') + '</div></div>'; }
-		body += '</div></div>';
-		var note = c.status === 'closed' ? T.closedNote : (!c.here ? (c.email ? T.willmail : T.cantmail) : '');
-		var foot =
-			'<div class="cdz-c__foot">' +
-				'<div class="cdz-c__acts">' +
-					'<button type="button" class="cdz-chip cdz-chip--go cdz-c__status">' + I.done + esc(c.status === 'closed' ? T.reopen : T.close) + '</button>' +
-					'<button type="button" class="cdz-chip cdz-c__note' + (S.noteMode ? ' is-on' : '') + '" aria-pressed="' + (S.noteMode ? 'true' : 'false') + '">' + I.note + esc(T.note) + '</button>' +
-					(C.files ? '<button type="button" class="cdz-chip cdz-c__clip">' + I.clip + esc(T.attach) + '</button><input type="file" class="cdz-c__file" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf" hidden>' : '') +
-					'<button type="button" class="cdz-chip cdz-chip--warn cdz-c__del">' + I.trash + esc(T.deleteChat) + '</button>' +
-					(note ? '<span class="cdz-c__note-t">' + esc(note) + '</span>' : '') +
-				'</div>' +
-				'<div class="cdz-c__compose' + (S.noteMode ? ' is-note' : '') + '"><div class="cdz-canned" hidden></div><textarea rows="1" placeholder="' + esc(S.noteMode ? T.notePh : fmt(T.reply, c.name)) + '" aria-label="' + esc(fmt(T.reply, c.name)) + '"></textarea><button type="button" class="cdz-send" aria-label="' + esc(T.send) + '">' + I.send + '</button></div>' +
-				(S.canned.length ? '<div class="cdz-c__tip">' + esc(T.cannedTip) + '</div>' : '') +
-			'</div>';
-		var ta = convEl.querySelector('textarea'), draft = ta ? ta.value : '', hadFocus = ta && document.activeElement === ta;
-		convEl.innerHTML = header + body + foot;
-		if (lastOp && c.visitorRead >= lastOp.id) { var t = convEl.querySelector('[data-id="' + lastOp.id + '"] .cdz-cm__t'); if (t) { t.textContent = T.seen + ' · ' + t.textContent; } }
-		var nta = convEl.querySelector('textarea');
-		nta.value = draft; autosize(nta);
-		if (hadFocus) { nta.focus(); nta.setSelectionRange(nta.value.length, nta.value.length); }
-		nta.addEventListener('keydown', onKey);
-		nta.addEventListener('input', function () { autosize(nta); cannedFilter(nta); if (!S.noteMode && Date.now() - S.typingSentAt > 3000) { S.typingSentAt = Date.now(); api('typing', { id: c.id }).catch(function () {}); } });
-		convEl.querySelector('.cdz-send').addEventListener('click', reply);
-		convEl.querySelector('.cdz-c__status').addEventListener('click', function () {
-			api('status', { id: c.id, status: c.status === 'closed' ? 'open' : 'closed' }).then(function (j) { S.cur = j.conv; S.counts = j.counts; renderTabs(); title(); renderConv(false); loadList(); }).catch(function () {});
-		});
-		convEl.querySelector('.cdz-c__note').addEventListener('click', function () { S.noteMode = !S.noteMode; renderConv(false); convEl.querySelector('textarea').focus(); });
-		convEl.querySelector('.cdz-c__del').addEventListener('click', function () { bulk('delete', [c.id]); });
-		var clip = convEl.querySelector('.cdz-c__clip'), fileIn = convEl.querySelector('.cdz-c__file');
-		if (clip) { clip.addEventListener('click', function () { fileIn.click(); }); fileIn.addEventListener('change', function () { sendFile(fileIn.files[0]); }); }
-		convEl.querySelector('.cdz-assign select').addEventListener('change', function (e) {
-			api('assign', { id: c.id, user: parseInt(e.target.value, 10) }).then(tookConv).catch(function () {});
-		});
-		convEl.querySelector('.cdz-c__back').addEventListener('click', function () { ib.classList.remove('is-conv'); clearTimeout(S.convTimer); S.cur = null; renderList(); });
-		convEl.querySelector('.cdz-c__card').addEventListener('click', function () { S.cardOpen = !S.cardOpen; renderCard(); });
-		P.wireConv(c);
-		if (scroll) { var b = convEl.querySelector('.cdz-c__body'); b.scrollTop = b.scrollHeight; }
+		return '<button type="button" class="cdz-ic cdz-c__back" aria-label="Back">' + I.back + '</button>' +
+			'<span class="cdz-av ' + hue(c.id) + (c.needs ? ' cdz-av--hot' : '') + '">' + esc(c.initials) + (c.here ? '<i class="cdz-av__here"></i>' : '') + '</span>' +
+			'<div class="cdz-c__who"><div class="cdz-c__n">' + esc(c.name) + (c.email ? ' <small>' + esc(c.email) + '</small>' : '') + (c.banned ? ' <span class="cdz-badge cdz-badge--ban">' + esc(T.banned) + '</span>' : '') + '</div><div class="cdz-c__m">' + esc([c.country ? (flag(c.country) + ' ' + (c.city || countryName(c.country))) : '', c.source, T.page.toLowerCase() + ' ' + c.page, c.device].filter(Boolean).join(' · ')) + (c.visits > 1 ? ' · ' + c.visits + ' ' + esc(T.visits.toLowerCase()) : '') + '</div></div>' +
+			'<label class="cdz-assign"><span>' + I.user + '</span><select aria-label="' + esc(T.assign) + '">' + assignOpts + '</select></label>' +
+			'<span class="cdz-here ' + (c.here ? 'is-here' : '') + '">' + esc(c.here ? T.here : T.gone) + '</span>' +
+			'<button type="button" class="cdz-ic cdz-c__card" aria-label="Visitor card">' + I.card + '</button>';
 	}
+	function stripHtml(c) {
+		return '<span class="cdz-chip2 ' + (c.here ? 'is-good' : '') + '"><i></i>' + esc(c.here ? T.here : T.gone) + '</span>' +
+			(c.country ? '<span class="cdz-chip2">' + flag(c.country) + ' ' + esc(c.city || countryName(c.country)) + '</span>' : '') +
+			(c.page ? '<a class="cdz-chip2 cdz-chip2--link" href="' + esc(c.pageUrl || '#') + '" target="_blank" rel="noopener">' + I.eye + esc(c.page) + '</a>' : '') +
+			(c.source ? '<span class="cdz-chip2">' + esc(c.source) + '</span>' : '') +
+			(c.device ? '<span class="cdz-chip2">' + esc([c.device, c.browser].filter(Boolean).join(' · ')) + '</span>' : '') +
+			(c.visits > 1 ? '<span class="cdz-chip2">' + esc(c.visits + ' ' + T.visits.toLowerCase()) + '</span>' : '<span class="cdz-chip2 is-new">' + esc(T.firstChat) + '</span>') +
+			(c.assigned ? '<span class="cdz-chip2">' + I.user + esc(c.assigned) + '</span>' : '');
+	}
+	/** One message as html; .op is true for a line from the site's side (a person or the assistant), which can carry "Seen". */
+	function msgHtml(m) {
+		var bubble = (m.body ? '<div class="cdz-cm__b">' + linkify(m.body) + '</div>' : '') + fileHtml(m.file);
+		if (m.from === 'visitor') { return { html: '<div class="cdz-cm cdz-cm--v">' + bubble + '<div class="cdz-cm__t">' + esc(timeOf(m.at)) + '</div></div>' }; }
+		if (m.from === 'note') { return { html: '<div class="cdz-cm cdz-cm--n"><div class="cdz-cm__who">' + I.note + esc(T.note) + ' · ' + esc(m.name || '') + '</div><div class="cdz-cm__b">' + linkify(m.body) + '</div><div class="cdz-cm__t">' + esc(timeOf(m.at)) + '</div></div>' }; }
+		if (m.from === 'system') { return { html: '<div class="cdz-cm cdz-cm--s"><div class="cdz-cm__b">' + linkify(m.body) + '</div></div>' }; }
+		var pro = P.msgRow(m, bubble);
+		if (pro) { return { html: pro, op: true }; }
+		return { html: '<div class="cdz-cm cdz-cm--o" data-id="' + m.id + '"><div class="cdz-cm__who">' + esc(m.name === C.me.name ? T.you : (m.name || C.business)) + '</div>' + bubble + '<div class="cdz-cm__t">' + esc(timeOf(m.at)) + (m.emailed ? ' · ' + esc(T.emailed) : '') + '</div></div>', op: true };
+	}
+	/** What follows the last message: what the visitor is typing right now, and the rating on a closed chat. */
+	function tailHtml(c) {
+		var h = '';
+		if (c.draft) { h += '<div class="cdz-cm cdz-cm--v cdz-cm--draft"><div class="cdz-cm__who">' + esc(T.typing) + '</div><div class="cdz-cm__b">' + esc(c.draft) + '</div></div>'; }
+		else if (c.typing) { h += '<div class="cdz-cm cdz-cm--v cdz-cm--typing"><div class="cdz-cm__b"><span></span><span></span><span></span></div></div>'; }
+		if (c.status === 'closed' && c.rating) { h += '<div class="cdz-cm cdz-cm--s"><div class="cdz-cm__b cdz-rating cdz-rating--' + c.rating + '">' + (c.rating === 1 ? I.up + esc(T.ratedGood) : I.down + esc(T.ratedBad)) + (c.ratingNote ? ' · “' + esc(c.ratingNote) + '”' : '') + '</div></div>'; }
+		return h;
+	}
+	/** The buttons above the reply box. Close chat is the one that finishes a chat; Delete removes it for good. */
+	function actsHtml(c) {
+		var note = c.status === 'closed' ? T.closedNote : (!c.here ? (c.email ? T.willmail : T.cantmail) : '');
+		return '<button type="button" class="cdz-chip cdz-chip--go cdz-c__status">' + (c.status === 'closed' ? I.undo : I.done) + '<span>' + esc(c.status === 'closed' ? T.reopen : T.close) + '</span></button>' +
+			'<button type="button" class="cdz-chip cdz-c__note' + (S.noteMode ? ' is-on' : '') + '" aria-pressed="' + (S.noteMode ? 'true' : 'false') + '" aria-label="' + esc(T.note) + '">' + I.note + '<span>' + esc(T.note) + '</span></button>' +
+			(C.files ? '<button type="button" class="cdz-chip cdz-c__clip" aria-label="' + esc(T.attach) + '">' + I.clip + '<span>' + esc(T.attach) + '</span></button>' : '') +
+			'<button type="button" class="cdz-chip cdz-chip--warn cdz-c__del" aria-label="' + esc(T.deleteChat) + '">' + I.trash + '<span>' + esc(T['delete'] || T.deleteChat) + '</span></button>' +
+			(note ? '<span class="cdz-c__note-t">' + esc(note) + '</span>' : '');
+	}
+	/** Build the open conversation's frame, once. Everything that can be clicked is wired here, on parts that are never replaced. */
+	function buildConv(c) {
+		convEl.innerHTML =
+			'<div class="cdz-c__head"></div>' +
+			'<div class="cdz-c__strip"></div>' +
+			'<div class="cdz-c__bar"></div>' +
+			'<div class="cdz-net cdz-c__net" role="status" hidden></div>' +
+			'<div class="cdz-c__body' + (C.wallCustom ? ' is-cover' : '') + '"' + (C.wall ? ' style="background-image:' + esc(C.wall) + '"' : '') + '><div class="cdz-c__msgs"><div class="cdz-c__log"></div><div class="cdz-c__tail"></div><div class="cdz-c__pend"></div></div></div>' +
+			'<div class="cdz-c__foot">' +
+				'<button type="button" class="cdz-c__new" hidden>' + esc(T.newBelow || '') + ' ↓</button>' +
+				'<div class="cdz-c__acts"></div>' +
+				'<div class="cdz-c__compose"><div class="cdz-canned" hidden></div><textarea rows="1"></textarea><button type="button" class="cdz-send" aria-label="' + esc(T.send) + '">' + I.send + '</button>' +
+					(C.files ? '<input type="file" class="cdz-c__file" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf" hidden>' : '') + '</div>' +
+				'<div class="cdz-c__tip"></div>' +
+			'</div>';
+		V = { id: c.id, drawn: 0, lastDay: '', lastOp: null, seenEl: null, stick: true,
+			head: convEl.querySelector('.cdz-c__head'), strip: convEl.querySelector('.cdz-c__strip'), bar: convEl.querySelector('.cdz-c__bar'), net: convEl.querySelector('.cdz-c__net'),
+			body: convEl.querySelector('.cdz-c__body'), log: convEl.querySelector('.cdz-c__log'), tail: convEl.querySelector('.cdz-c__tail'), pend: convEl.querySelector('.cdz-c__pend'),
+			newBtn: convEl.querySelector('.cdz-c__new'), acts: convEl.querySelector('.cdz-c__acts'), compose: convEl.querySelector('.cdz-c__compose'), ta: convEl.querySelector('.cdz-c__compose textarea'), tip: convEl.querySelector('.cdz-c__tip'), fileIn: convEl.querySelector('.cdz-c__file') };
+		var v = V, ta = v.ta;
+		v.net.hidden = !S.netMsg; v.net.textContent = S.netMsg || '';
+		// the message area remembers whether the operator is at the bottom; only then does anything new pull the view down
+		v.body.addEventListener('scroll', function () { v.stick = nearBottom(v.body); if (v.stick) { v.newBtn.hidden = true; } });
+		v.log.addEventListener('load', function () { if (v.stick && V === v) { toBottom(); } }, true); // a photo that finishes loading makes the list taller
+		if (typeof ResizeObserver === 'function') { v.ro = new ResizeObserver(function () { if (v.stick && V === v) { v.body.scrollTop = v.body.scrollHeight; } }); v.ro.observe(v.body); } // the phone's keyboard, a taller reply box
+		v.newBtn.addEventListener('click', toBottom);
+		ta.addEventListener('keydown', onKey);
+		ta.addEventListener('input', function () { autosize(ta); cannedFilter(ta); if (!S.noteMode && S.cur && Date.now() - S.typingSentAt > 3000) { S.typingSentAt = Date.now(); api('typing', { id: S.cur.id }).catch(function () {}); } });
+		var sendBtn = v.compose.querySelector('.cdz-send');
+		sendBtn.addEventListener('mousedown', function (e) { e.preventDefault(); }); // a tap on Send must not take the cursor out of the reply box: on a phone that closes the keyboard
+		sendBtn.addEventListener('click', reply);
+		if (v.fileIn) { v.fileIn.addEventListener('change', function () { sendFile(v.fileIn.files[0]); v.fileIn.value = ''; }); }
+		v.head.addEventListener('click', function (e) {
+			if (e.target.closest('.cdz-c__back')) { backToList(); }
+			else if (e.target.closest('.cdz-c__card')) { S.cardOpen = !S.cardOpen; renderCard(); }
+		});
+		v.head.addEventListener('change', function (e) {
+			if (!e.target.closest('.cdz-assign') || !S.cur) { return; }
+			api('assign', { id: S.cur.id, user: parseInt(e.target.value, 10) }).then(tookConv).catch(function () {});
+		});
+		v.acts.addEventListener('click', function (e) {
+			var cur = S.cur; if (!cur) { return; }
+			if (e.target.closest('.cdz-c__status')) {
+				var b = e.target.closest('.cdz-c__status'); b.disabled = true;
+				api('status', { id: cur.id, status: cur.status === 'closed' ? 'open' : 'closed' }).then(function (j) {
+					S.counts = j.counts; renderTabs(); title();
+					if (!S.cur || S.cur.id !== cur.id) { loadList(); return; }
+					S.cur = j.conv;
+					if (j.conv.status === 'closed' && phone()) { backToList(); } else { renderConv(''); } // on a phone a closed chat is finished with: back to the list
+					loadList();
+				}).catch(function (x) { b.disabled = false; window.alert(why(x)); });
+			}
+			else if (e.target.closest('.cdz-c__note')) { S.noteMode = !S.noteMode; renderConv(''); ta.focus(); }
+			else if (e.target.closest('.cdz-c__clip')) { if (v.fileIn) { v.fileIn.click(); } }
+			else if (e.target.closest('.cdz-c__del')) { bulk('delete', [cur.id]); }
+		});
+	}
+	/**
+	 * Bring the open conversation up to date. mode: 'full' (opened, or read again from the top), 'added' (new messages
+	 * came in), 'mine' (the operator just sent one) or '' (only its state changed). The view follows to the bottom when
+	 * it was there already, or the operator just sent; otherwise it stays put and a "New message" button appears.
+	 */
+	function renderConv(mode, newVisitor) {
+		var c = S.cur;
+		if (!c || !c.initials) { return; }
+		var fresh = !V || V.id !== c.id || !convEl.contains(V.body);
+		if (fresh) { dropV(); buildConv(c); }
+		var wasBottom = fresh || V.stick;
+		if (mode === 'full' && !fresh) { V.log.innerHTML = ''; V.drawn = 0; V.lastDay = ''; V.lastOp = null; V.seenEl = null; }
+		if (!V.head.contains(document.activeElement) || fresh) { put(V.head, headHtml(c)); } // not while the Assign box is being used
+		put(V.strip, stripHtml(c));
+		if (put(V.bar, P.convBar(c))) { P.wireConv(c); }
+		// only the messages not drawn yet are added
+		for (var i = V.drawn; i < S.msgs.length; i++) {
+			var m = S.msgs[i], day = new Date(m.at).toDateString();
+			if (day !== V.lastDay) { V.lastDay = day; V.log.appendChild(el('div', 'cdz-day', esc(day === new Date().toDateString() ? T.today : new Date(m.at).toLocaleDateString([], { day: 'numeric', month: 'short' })))); }
+			var r = msgHtml(m), box = document.createElement('div'); box.innerHTML = r.html;
+			while (box.firstChild) { V.log.appendChild(box.firstChild); }
+			if (r.op) { V.lastOp = m; }
+		}
+		V.drawn = S.msgs.length;
+		// "Seen" sits on the last line from the site's side, once the visitor has read that far
+		var want = (V.lastOp && c.visitorRead >= V.lastOp.id) ? V.log.querySelector('[data-id="' + V.lastOp.id + '"] .cdz-cm__t') : null;
+		if (want !== V.seenEl) {
+			if (V.seenEl) { V.seenEl.textContent = V.seenEl.getAttribute('data-t') || V.seenEl.textContent; }
+			if (want) { want.setAttribute('data-t', want.textContent); want.textContent = T.seen + ' · ' + want.textContent; }
+			V.seenEl = want;
+		}
+		put(V.tail, tailHtml(c));
+		put(V.acts, actsHtml(c));
+		V.compose.classList.toggle('is-note', !!S.noteMode);
+		var ph = S.noteMode ? T.notePh : fmt(T.reply, c.name);
+		if (V.ta.getAttribute('placeholder') !== ph) { V.ta.setAttribute('placeholder', ph); V.ta.setAttribute('aria-label', fmt(T.reply, c.name)); }
+		put(V.tip, S.canned.length ? esc(T.cannedTip) : ''); V.tip.hidden = !S.canned.length;
+		if (fresh) { autosize(V.ta); }
+		if (mode === 'full' || mode === 'mine' || wasBottom) { toBottom(); }
+		else if (mode === 'added' && newVisitor) { V.newBtn.hidden = false; }
+	}
+
 	function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; }
 
 	/* ---------- saved replies ("/" picker) ---------- */
@@ -468,31 +576,46 @@ function ChatdozoInbox(rootEl, C) {
 		if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reply(); }
 	}
 
+	/* A reply shows at once as "Sending…" and is swapped for the real line when the site has it. Replies go one after
+	   the other, in the order written. One that does not go is put back in the box and the operator is told. */
 	function reply() {
-		var ta = convEl.querySelector('textarea'); if (!ta || S.sending) { return; }
+		var ta = V && V.ta; if (!ta || !S.cur) { return; }
 		var body = ta.value.trim(); if (!body) { return; }
-		S.sending = true; ta.value = ''; autosize(ta);
-		var c = S.cur, path = S.noteMode ? 'note' : 'reply';
-		api(path, { id: c.id, body: body }).then(function (j) {
-			if (S.cur && S.cur.id === c.id && j.message && j.message.id > S.lastId) { S.msgs.push(j.message); S.lastId = j.message.id; if (!S.noteMode) { S.cur.status = 'open'; } renderConv(true); }
-			loadList();
-		}).catch(function () { ta.value = body; }).then(function () { S.sending = false; var n = convEl.querySelector('textarea'); if (n) { n.focus(); } });
+		var c = S.cur, v = V, note = S.noteMode, path = note ? 'note' : 'reply';
+		ta.value = ''; autosize(ta); var box = cannedBox(); if (box) { box.hidden = true; }
+		var tmp = el('div', 'cdz-cm ' + (note ? 'cdz-cm--n' : 'cdz-cm--o') + ' cdz-cm--pending', '<div class="cdz-cm__b">' + linkify(body) + '</div><div class="cdz-cm__t"><span class="cdz-spin"></span>' + esc(T.sendingMsg || '…') + '</div>');
+		v.pend.appendChild(tmp); toBottom();
+		S.sendQ = (S.sendQ || Promise.resolve()).then(function () {
+			return api(path, { id: c.id, body: body }).then(function (j) {
+				tmp.remove();
+				if (S.cur && S.cur.id === c.id && j.message) {
+					if (j.message.id > S.lastId) { S.msgs.push(j.message); S.lastId = j.message.id; }
+					if (!note) { S.cur.status = 'open'; S.cur.needs = false; }
+					renderConv('mine');
+				}
+				loadList();
+			}).catch(function (e) {
+				tmp.remove();
+				if (V === v && S.cur && S.cur.id === c.id) { ta.value = body + (ta.value ? '\n' + ta.value : ''); autosize(ta); }
+				window.alert(why(e, T.notSent));
+			});
+		});
 	}
 	function sendFile(file) {
-		if (!file || S.sending) { return; }
-		var c = S.cur;
+		if (!file || S.sending || !V || !S.cur) { return; }
+		var c = S.cur, v = V;
 		S.sending = true;
-		var msgsEl = convEl.querySelector('.cdz-c__msgs'), bodyEl = convEl.querySelector('.cdz-c__body');
 		var tmp = el('div', 'cdz-cm cdz-cm--o cdz-cm--sending', '<div class="cdz-cm__b"><span class="cdz-spin"></span>' + esc(T.sending) + '</div>');
-		if (msgsEl) { msgsEl.appendChild(tmp); bodyEl.scrollTop = bodyEl.scrollHeight; }
-		var ta = convEl.querySelector('textarea'), caption = ta && ta.value.trim() ? ta.value.trim() : ''; if (ta) { ta.value = ''; }
+		v.pend.appendChild(tmp); toBottom();
+		var ta = v.ta, caption = ta.value.trim(); ta.value = ''; autosize(ta);
 		shrink(file).then(function (f) {
 			var fd = new FormData(); fd.append('id', c.id); fd.append('file', f, f.name); if (caption) { fd.append('body', caption); }
 			return api('upload', fd);
 		}).then(function (j) {
-			if (S.cur && S.cur.id === c.id && j.message) { S.msgs.push(j.message); S.lastId = Math.max(S.lastId, j.message.id); renderConv(true); }
+			tmp.remove();
+			if (S.cur && S.cur.id === c.id && j.message) { if (j.message.id > S.lastId) { S.msgs.push(j.message); S.lastId = j.message.id; } renderConv('mine'); }
 			loadList();
-		}).catch(function (e) { tmp.remove(); window.alert((e && e.message) || T.failed); }).then(function () { S.sending = false; });
+		}).catch(function (e) { tmp.remove(); if (caption && V === v) { ta.value = caption; autosize(ta); } window.alert(why(e)); }).then(function () { S.sending = false; });
 	}
 
 	/* ---------- visitor card ---------- */
@@ -501,6 +624,9 @@ function ChatdozoInbox(rootEl, C) {
 		if (!c || !S.cardOpen) { cardEl.hidden = true; ib.classList.remove('is-card'); return; }
 		cardEl.hidden = false; ib.classList.add('is-card');
 		if (cardEl.dataset.for === String(c.id) && document.activeElement && cardEl.contains(document.activeElement)) { return; }
+		var cardSig = JSON.stringify([c.id, c.name, c.rawName, c.email, c.page, c.pageUrl, c.source, c.referrer, c.city, c.region, c.country, c.tz, c.device, c.browser, c.os, c.lang, c.ip, c.firstSeen, c.visits, c.tags, c.banned, c.transcript, c.here, new Date().getMinutes()]);
+		if (cardEl.dataset.for === String(c.id) && cardEl.__sig === cardSig) { return; }
+		cardEl.__sig = cardSig;
 		cardEl.dataset.for = c.id;
 		var place = [c.city, c.region, c.country ? countryName(c.country) : ''].filter(function (v, i, a) { return v && a.indexOf(v) === i; }).join(', ');
 		if (c.country) { place = flag(c.country) + ' ' + place; }
@@ -532,7 +658,7 @@ function ChatdozoInbox(rootEl, C) {
 			'</div>';
 		cardEl.querySelector('form').addEventListener('submit', function (e) {
 			e.preventDefault(); var f = e.target;
-			api('visitor', { id: c.id, name: f.name.value, email: f.email.value }).then(function (j) { S.cur = j.conv; cardEl.dataset.for = ''; renderConv(false); renderCard(); loadList(); }).catch(function () {});
+			api('visitor', { id: c.id, name: f.name.value, email: f.email.value }).then(function (j) { S.cur = j.conv; cardEl.dataset.for = ''; renderConv(''); renderCard(); loadList(); }).catch(function () {});
 		});
 		cardEl.querySelector('.cdz-card__export').addEventListener('click', function () {
 			// the transcript arrives as text; the browser makes the file, so no page ever prints it
@@ -552,7 +678,7 @@ function ChatdozoInbox(rootEl, C) {
 		if (tx) { tx.addEventListener('click', function () { tx.disabled = true; api('transcript', { id: c.id }).then(function (j) { tx.textContent = j.ok ? T.transcriptSent : T.failed; }).catch(function () { tx.disabled = false; }); }); }
 		cardEl.querySelector('.cdz-card__ban').addEventListener('click', function () {
 			if (!c.banned && !window.confirm(T.banConfirm)) { return; }
-			api(c.banned ? 'unban' : 'ban', { id: c.id }).then(function (j) { if (j.conv) { S.cur = j.conv; } if (j.counts) { S.counts = j.counts; renderTabs(); } cardEl.dataset.for = ''; renderConv(false); renderCard(); loadList(); }).catch(function () {});
+			api(c.banned ? 'unban' : 'ban', { id: c.id }).then(function (j) { if (j.conv) { S.cur = j.conv; } if (j.counts) { S.counts = j.counts; renderTabs(); } cardEl.dataset.for = ''; renderConv(''); renderCard(); loadList(); }).catch(function () {});
 		});
 		cardEl.querySelector('.cdz-card__del').addEventListener('click', function () {
 			if (!window.confirm(T.deleteConfirm)) { return; }

@@ -38,7 +38,9 @@ class OperatorApi {
 	}
 
 	/** Conversation row shaped for the inbox list and header. */
-	public static function row( array $c, $preview = null ) {
+	/** $unread: the chat's unread count when the caller already has it (the list asks for every row in one query); null looks it up. */
+	public static function row( array $c, $preview = null, $unread = null ) {
+		if ( $unread === null ) { $u = Store::unread_counts( array( (int) $c['id'] ) ); $unread = (int) ( $u[ (int) $c['id'] ] ?? 0 ); }
 		$name = $c['visitor_name'] !== '' ? $c['visitor_name'] : __( 'Visitor', 'chatdozo' );
 		$seen = $c['visitor_seen_at'] ? ( time() - strtotime( $c['visitor_seen_at'] . ' UTC' ) ) : 99999;
 		$assigned = '';
@@ -67,7 +69,8 @@ class OperatorApi {
 			'lang'        => $c['lang'],
 			'tz'          => $c['tz'],
 			'visits'      => (int) $c['visits'],
-			'needs'       => $c['status'] === 'open' && (int) $c['last_message_id'] > (int) $c['operator_read_id'],
+			'needs'       => $c['status'] === 'open' && (int) $c['last_message_id'] > (int) $c['operator_read_id'], // waiting for an answer: only a reply or closing the chat clears it
+			'unread'      => $c['status'] === 'open' ? (int) $unread : 0, // messages nobody has looked at yet: the number on the row
 			'lastAt'      => $c['last_message_at'] ? gmdate( 'c', strtotime( $c['last_message_at'] . ' UTC' ) ) : null,
 			'ago'         => Util::ago( $c['last_message_at'] ?: $c['created_at'] ),
 			'lastFrom'    => $c['last_from'],
@@ -128,8 +131,9 @@ class OperatorApi {
 		Store::prune( Options::get( 'retention_days' ) );
 		$rows = Store::listing( $tab, $q, 100, $uid );
 		$prev = Store::previews( wp_list_pluck( $rows, 'id' ) );
+		$unr  = Store::unread_counts( wp_list_pluck( $rows, 'id' ) );
 		$out  = array();
-		foreach ( $rows as $c ) { $out[] = self::row( $c, $prev[ (int) $c['id'] ] ?? null ); }
+		foreach ( $rows as $c ) { $out[] = self::row( $c, $prev[ (int) $c['id'] ] ?? null, (int) ( $unr[ (int) $c['id'] ] ?? 0 ) ); }
 		$res = array(
 			'items'     => $out,
 			'counts'    => Store::counts( $uid ),
@@ -219,7 +223,8 @@ class OperatorApi {
 		$c = self::conv( $req );
 		if ( ! $c ) { return self::respond( array( 'ok' => false ) ); }
 		$last = (int) $req->get_param( 'last' );
-		if ( $last > (int) $c['operator_read_id'] ) { Store::update( $c['id'], array( 'operator_read_id' => $last ) ); }
+		// looked at, not dealt with: the chat stays under Needs you until someone answers or closes it (see Store::unread_counts)
+		if ( $last > (int) ( $c['operator_seen_id'] ?? 0 ) ) { Store::update( $c['id'], array( 'operator_seen_id' => $last ) ); }
 		return self::respond( array( 'ok' => true, 'counts' => Store::counts( get_current_user_id() ) ) );
 	}
 
