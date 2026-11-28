@@ -3,8 +3,8 @@
 /**
  * Plugin Name: Chatdozo
  * Plugin URI:  https://chatdozo.com/#features
- * Description: Live chat on your own WordPress: the widget, the conversations and the inbox. Your logo, your colour, your whole team. Nothing leaves your server.
- * Version:     0.13.4
+ * Description: Live chat that lives on your own WordPress: the widget, the conversations and the inbox. Your logo, your colour, your whole team answering, with notes, tags, saved replies, business hours, files, ratings and transcripts. Nothing leaves your server.
+ * Version:     0.13.5
  * Author:      Chatdozo
  * Author URI:  https://chatdozo.com
  * License:     GPL-2.0-or-later
@@ -29,7 +29,7 @@ if ( !defined( 'ABSPATH' ) ) {
 if ( function_exists( 'chatdozo_fs' ) ) {
     chatdozo_fs()->set_basename( false, __FILE__ );
 } else {
-    define( 'CHATDOZO_VERSION', '0.13.4' );
+    define( 'CHATDOZO_VERSION', '0.13.5' );
     define( 'CHATDOZO_FILE', __FILE__ );
     define( 'CHATDOZO_DIR', plugin_dir_path( __FILE__ ) );
     define( 'CHATDOZO_URL', plugin_dir_url( __FILE__ ) );

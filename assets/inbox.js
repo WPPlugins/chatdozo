@@ -122,6 +122,7 @@ function ChatdozoInbox(rootEl, C) {
 					P.tabs() +
 				'</div>' +
 				'<label class="cdz-search">' + I.search + '<input type="search" placeholder="' + esc(T.search) + '" aria-label="' + esc(T.search) + '"></label>' +
+				'<div class="cdz-note" role="status" hidden></div>' +
 				'<div class="cdz-bulk"></div>' +
 				'<div class="cdz-items"></div>' +
 			'</aside>' +
@@ -130,6 +131,34 @@ function ChatdozoInbox(rootEl, C) {
 		'</div>';
 
 	var bulkEl = rootEl.querySelector('.cdz-bulk');
+	/* A line above the list that says what just happened to a chat and where it is now (0.13.5). A closed chat leaves
+	   Needs you and Open; with nothing said, closing one looked exactly like deleting it. Closing says "kept under
+	   Closed" in green with Reopen beside it; deleting says "deleted" in red. */
+	var noteEl = rootEl.querySelector('.cdz-note'), noteTimer;
+	function say(text, kind, btns) {
+		clearTimeout(noteTimer);
+		noteEl.className = 'cdz-note' + (kind === 'del' ? ' cdz-note--del' : '');
+		noteEl.innerHTML = '<span>' + esc(text) + '</span>' + (btns || []).map(function (b) { return '<button type="button" data-a="' + b.a + '"' + (b.id ? ' data-id="' + b.id + '"' : '') + '>' + esc(b.t) + '</button>'; }).join('');
+		noteEl.hidden = false;
+		noteTimer = setTimeout(function () { noteEl.hidden = true; }, 15000);
+	}
+	noteEl.addEventListener('click', function (e) {
+		var b = e.target.closest('button'); if (!b) { return; }
+		noteEl.hidden = true;
+		if (b.dataset.a === 'reopen') { bulk('reopen', [parseInt(b.dataset.id, 10)]); }
+		else if (b.dataset.a === 'closed') { var t = rootEl.querySelector('.cdz-tab--closed'); if (t) { t.click(); } }
+	});
+	var saidOf = {}; // names of chats a note was about: a closed chat has left the list by the time its Reopen is pressed
+	function nameOf(id) { var it = S.items.filter(function (x) { return x.id === id; })[0]; return (it && it.name) || (S.cur && S.cur.id === id && S.cur.name) || saidOf[id] || T.visitor; }
+	function many(s, n) { return String(s || '').replace('%d', n); }
+	/** Say what became of the chats just closed, reopened or deleted. */
+	function sayDone(act, ids, who) {
+		var one = ids.length === 1;
+		if (one) { saidOf[ids[0]] = who; }
+		if (act === 'close') { say(one ? fmt(T.closedNote1 || '%s', who) : many(T.closedMany, ids.length), 'ok', (one ? [{ t: T.rowReopen, a: 'reopen', id: ids[0] }] : []).concat(S.tab === 'closed' ? [] : [{ t: T.seeClosed || T.closed, a: 'closed' }])); }
+		else if (act === 'reopen') { say(one ? fmt(T.reopenedNote || '%s', who) : many(T.reopenedMany, ids.length), 'ok'); }
+		else if (act === 'delete') { say(one ? fmt(T.deletedNote || '%s', who) : many(T.deletedMany, ids.length), 'del'); }
+	}
 	var listEl = rootEl.querySelector('.cdz-items'), convEl = rootEl.querySelector('.cdz-ib__conv'), cardEl = rootEl.querySelector('.cdz-ib__card'), alsoEl = rootEl.querySelector('.cdz-ib__also'), hoursEl = rootEl.querySelector('.cdz-ib__hours'), ib = rootEl.querySelector('.cdz-ib'), onlineBtn = rootEl.querySelector('.cdz-online'), netEl = rootEl.querySelector('.cdz-ib__net');
 
 	rootEl.querySelectorAll('.cdz-tab').forEach(function (b) {
@@ -268,8 +297,10 @@ function ChatdozoInbox(rootEl, C) {
 	function bulk(act, ids) {
 		if (!ids.length) { return; }
 		if (act === 'delete' && !window.confirm(ids.length === 1 ? T.deleteConfirm : fmt(T.deleteMany, ids.length))) { return; }
+		var who = nameOf(ids[0]);
 		api('bulk', { action: act, ids: ids }).then(function (j) {
 			if (j.counts) { S.counts = j.counts; }
+			sayDone(act, ids, who);
 			if (S.cur && ids.indexOf(S.cur.id) > -1) {
 				if (act === 'delete') { closeConv(); }
 				else { S.lastId = 0; S.msgs = []; pollConv(true); }
@@ -438,7 +469,7 @@ function ChatdozoInbox(rootEl, C) {
 	}
 	/** The buttons above the reply box. Close chat is the one that finishes a chat; Delete removes it for good. */
 	function actsHtml(c) {
-		var note = c.status === 'closed' ? T.closedNote : (!c.here ? (c.email ? T.willmail : T.cantmail) : '');
+		var note = c.status === 'closed' ? '' : (!c.here ? (c.email ? T.willmail : T.cantmail) : ''); // closed: the strip above the buttons says so
 		return '<button type="button" class="cdz-chip cdz-chip--go cdz-c__status">' + (c.status === 'closed' ? I.undo : I.done) + '<span>' + esc(c.status === 'closed' ? T.reopen : T.close) + '</span></button>' +
 			'<button type="button" class="cdz-chip cdz-c__note' + (S.noteMode ? ' is-on' : '') + '" aria-pressed="' + (S.noteMode ? 'true' : 'false') + '" aria-label="' + esc(T.note) + '">' + I.note + '<span>' + esc(T.note) + '</span></button>' +
 			(C.files ? '<button type="button" class="cdz-chip cdz-c__clip" aria-label="' + esc(T.attach) + '">' + I.clip + '<span>' + esc(T.attach) + '</span></button>' : '') +
@@ -453,6 +484,7 @@ function ChatdozoInbox(rootEl, C) {
 			'<div class="cdz-c__bar"></div>' +
 			'<div class="cdz-net cdz-c__net" role="status" hidden></div>' +
 			'<div class="cdz-c__body' + (C.wallCustom ? ' is-cover' : '') + '"' + (C.wall ? ' style="background-image:' + esc(C.wall) + '"' : '') + '><div class="cdz-c__msgs"><div class="cdz-c__log"></div><div class="cdz-c__tail"></div><div class="cdz-c__pend"></div></div></div>' +
+			'<div class="cdz-c__closed" role="status" hidden></div>' +
 			'<div class="cdz-c__foot">' +
 				'<button type="button" class="cdz-c__new" hidden>' + esc(T.newBelow || '') + ' ↓</button>' +
 				'<div class="cdz-c__acts"></div>' +
@@ -463,7 +495,7 @@ function ChatdozoInbox(rootEl, C) {
 		V = { id: c.id, drawn: 0, lastDay: '', lastOp: null, seenEl: null, stick: true,
 			head: convEl.querySelector('.cdz-c__head'), strip: convEl.querySelector('.cdz-c__strip'), bar: convEl.querySelector('.cdz-c__bar'), net: convEl.querySelector('.cdz-c__net'),
 			body: convEl.querySelector('.cdz-c__body'), log: convEl.querySelector('.cdz-c__log'), tail: convEl.querySelector('.cdz-c__tail'), pend: convEl.querySelector('.cdz-c__pend'),
-			newBtn: convEl.querySelector('.cdz-c__new'), acts: convEl.querySelector('.cdz-c__acts'), compose: convEl.querySelector('.cdz-c__compose'), ta: convEl.querySelector('.cdz-c__compose textarea'), tip: convEl.querySelector('.cdz-c__tip'), fileIn: convEl.querySelector('.cdz-c__file') };
+			closedEl: convEl.querySelector('.cdz-c__closed'), newBtn: convEl.querySelector('.cdz-c__new'), acts: convEl.querySelector('.cdz-c__acts'), compose: convEl.querySelector('.cdz-c__compose'), ta: convEl.querySelector('.cdz-c__compose textarea'), tip: convEl.querySelector('.cdz-c__tip'), fileIn: convEl.querySelector('.cdz-c__file') };
 		var v = V, ta = v.ta;
 		v.net.hidden = !S.netMsg; v.net.textContent = S.netMsg || '';
 		// the message area remembers whether the operator is at the bottom; only then does anything new pull the view down
@@ -493,7 +525,10 @@ function ChatdozoInbox(rootEl, C) {
 					S.counts = j.counts; renderTabs(); title();
 					if (!S.cur || S.cur.id !== cur.id) { loadList(); return; }
 					S.cur = j.conv;
-					if (j.conv.status === 'closed' && phone()) { backToList(); } else { renderConv(''); } // on a phone a closed chat is finished with: back to the list
+					// the chat stays in front, now marked Closed with Reopen chat on the button: it is plainly still there.
+					// (0.13.4 sent a phone straight back to the list, where the chat was gone from view: it looked deleted.)
+					renderConv('');
+					sayDone(j.conv.status === 'closed' ? 'close' : 'reopen', [cur.id], j.conv.name);
 					loadList();
 				}).catch(function (x) { b.disabled = false; window.alert(why(x)); });
 			}
@@ -534,6 +569,7 @@ function ChatdozoInbox(rootEl, C) {
 			V.seenEl = want;
 		}
 		put(V.tail, tailHtml(c));
+		put(V.closedEl, c.status === 'closed' ? I.done + '<span>' + esc(T.closedBar || T.closedNote || '') + '</span>' : ''); V.closedEl.hidden = c.status !== 'closed';
 		put(V.acts, actsHtml(c));
 		V.compose.classList.toggle('is-note', !!S.noteMode);
 		var ph = S.noteMode ? T.notePh : fmt(T.reply, c.name);

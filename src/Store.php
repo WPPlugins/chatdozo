@@ -83,6 +83,22 @@ class Store {
 		self::update( $id, array( 'status' => 'open', 'closed_at' => null ) );
 	}
 
+	/**
+	 * An operator reopens a chat by hand (0.13.5). Closing marks a chat dealt with. If the visitor had the last word and
+	 * nobody on the site's side answered it, the reopened chat is waiting for an answer again, exactly as it was before
+	 * it was closed: Reopen undoes Close, and a chat closed by mistake does not drop out of Needs you for good.
+	 */
+	public static function reopen_by_hand( $id ) {
+		global $wpdb;
+		$id = (int) $id;
+		$c  = self::get( $id );
+		if ( ! $c || $c['status'] !== 'closed' ) { return; }
+		self::reopen( $id );
+		if ( $c['last_from'] !== 'visitor' ) { return; }
+		$ours = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX(id) FROM {$wpdb->prefix}chatdozo_messages WHERE conversation_id = %d AND sender IN ('operator','ai','auto')", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( $ours < (int) $c['operator_read_id'] ) { self::update( $id, array( 'operator_read_id' => $ours ) ); }
+	}
+
 	public static function close( $id ) {
 		self::update( $id, array( 'status' => 'closed', 'closed_at' => Plugin::now() ) );
 	}

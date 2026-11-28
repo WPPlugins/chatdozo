@@ -208,7 +208,7 @@ class OperatorApi {
 			Store::update( $c['id'], array( 'operator_read_id' => (int) $c['last_message_id'] ) );
 			if ( Options::get( 'auto_transcript' ) && is_email( $c['visitor_email'] ) ) { Mail::transcript( Store::get( $c['id'] ) ); }
 		} else {
-			Store::reopen( $c['id'] );
+			Store::reopen_by_hand( $c['id'] );
 		}
 		return self::respond( array( 'conv' => self::row( Store::get( $c['id'] ) ), 'counts' => Store::counts( get_current_user_id() ) ) );
 	}
@@ -302,7 +302,7 @@ class OperatorApi {
 			if ( ! $c ) { continue; }
 			if ( $action === 'delete' ) { Store::delete( $id ); }
 			elseif ( $action === 'close' ) { if ( $c['status'] !== 'closed' ) { Store::close( $id ); } Store::update( $id, array( 'operator_read_id' => (int) $c['last_message_id'] ) ); }
-			elseif ( $action === 'reopen' ) { if ( $c['status'] === 'closed' ) { Store::reopen( $id ); } }
+			elseif ( $action === 'reopen' ) { Store::reopen_by_hand( $id ); }
 			else { Store::update( $id, array( 'assigned_to' => $uid ) ); }
 			$done++;
 		}

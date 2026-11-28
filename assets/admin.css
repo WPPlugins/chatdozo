@@ -875,3 +875,13 @@
 .cdz-ra.cdz-ra--word{width:auto;min-width:0;padding:0 9px;gap:5px;font-size:12px;font-weight:800;white-space:nowrap}
 .cdz-ra--word svg{width:14px;height:14px;flex:none}
 .cdz-c__acts .cdz-chip svg{flex:none}
+
+/* ---- 0.13.5: closing a chat says so, and where the chat is kept; deleting says so in red ---- */
+.cdz-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 14px 10px;padding:10px 12px;border-radius:12px;background:var(--green);color:#fff;font-size:13px;font-weight:800;line-height:1.35}
+.cdz-note[hidden]{display:none}
+.cdz-note>span{flex:1 1 260px;min-width:0}
+.cdz-note button{flex:none;height:32px;padding:0 12px;border:0;border-radius:999px;background:#fff;color:var(--green2);font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap}
+.cdz-note--del{background:#C73A3A}
+.cdz-c__closed{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--mint);border-top:2px solid var(--green);color:var(--green2);font-size:13px;font-weight:800;line-height:1.35}
+.cdz-c__closed[hidden]{display:none}
+.cdz-c__closed svg{flex:none;width:16px;height:16px;stroke:currentColor}

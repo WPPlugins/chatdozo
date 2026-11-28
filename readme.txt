@@ -4,7 +4,7 @@ Tags: live chat, chat widget, customer support, chat, helpdesk
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.13.4
+Stable tag: 0.13.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,10 @@ Chatdozo Pro, the separate plugin, adds its own connections (an AI provider for 
 Chatdozo stores chat messages, the visitor's name and email when they give them, the page they were on, their browser and a hash of their IP, in your site's database, so you can answer them. It keeps one random token in the visitor's browser (localStorage, with a cookie as fallback, a year) so a returning visitor sees their own conversation; the token identifies the browser, not the person. Delete any conversation from the inbox, or set an automatic retention period under Settings → Privacy. Nothing is sent to any outside server; see External services for the one optional exception.
 
 == Changelog ==
+
+= 0.13.5 =
+* Closing a chat can no longer be mistaken for deleting it. After Close chat the conversation stays on screen with a strip that says it is closed and kept under Closed, and the button becomes Reopen chat. A green line above the list says the same, with Reopen beside it. Deleting a chat says so in red.
+* Reopen is a true undo of Close: a reopened chat that the visitor was still waiting on goes back under Needs you.
 
 = 0.13.4 =
 * Replying no longer makes the screen jump. The conversation is kept up to date in place: the reply box is never replaced, so it keeps the cursor and, on a phone, the keyboard; new messages are added without moving the view; when you have scrolled up to read, a "New message" button appears.

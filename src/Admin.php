@@ -204,6 +204,20 @@ class Admin {
 				'rowReopen'=> __( 'Reopen chat', 'chatdozo' ),
 				'cannedTip'=> __( 'Type / for a saved reply. {name} and {me} fill in automatically.', 'chatdozo' ),
 				'failed'   => __( 'That did not go through. Try again.', 'chatdozo' ),
+				'closedBar' => __( 'This chat is closed. It is kept under Closed; a reply reopens it.', 'chatdozo' ),
+				/* translators: %s: the visitor's name */
+				'closedNote1' => __( '%s: chat closed. It is kept under Closed.', 'chatdozo' ),
+				/* translators: %d: how many chats */
+				'closedMany' => __( '%d chats closed. They are kept under Closed.', 'chatdozo' ),
+				/* translators: %s: the visitor's name */
+				'reopenedNote' => __( '%s: chat reopened. It is under Open.', 'chatdozo' ),
+				/* translators: %d: how many chats */
+				'reopenedMany' => __( '%d chats reopened. They are under Open.', 'chatdozo' ),
+				/* translators: %s: the visitor's name */
+				'deletedNote' => __( '%s: chat deleted for good.', 'chatdozo' ),
+				/* translators: %d: how many chats */
+				'deletedMany' => __( '%d chats deleted for good.', 'chatdozo' ),
+				'seeClosed' => __( 'See closed chats', 'chatdozo' ),
 				'newBelow' => __( 'New message', 'chatdozo' ),
 				'sendingMsg' => __( 'Sending…', 'chatdozo' ),
 				'notSent'  => __( 'Not sent. Your words are back in the box; try again.', 'chatdozo' ),
